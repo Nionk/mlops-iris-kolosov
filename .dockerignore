@@ -1,0 +1,13 @@
+.git
+.gitignore
+.venv
+venv
+__pycache__
+.pytest_cache
+.ipynb_checkpoints
+*.ipynb
+*.pyc
+*.md
+tests
+models
+reports
