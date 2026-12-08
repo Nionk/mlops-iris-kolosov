@@ -177,3 +177,99 @@ metrics.json (434 bytes)
 |---|---:|---:|---:|---:|
 | default (`reports/metrics-default.json`) | 100 | 42 | 0.3 | 0.8889 |
 | alternative (`reports/metrics-alternative.json`) | 200 | 7 | 0.3 | 0.9556 |
+
+## Практика 6. FastAPI-сервис
+
+### Локальный запуск и тесты
+
+```bash
+poetry install --with test --no-root
+poetry run python -m pytest -q
+poetry run uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Результат тестов: `16 passed` (6 тестов обучения + 10 тестов API).
+
+### Сборка и запуск в Docker
+
+```bash
+docker build -t iris-api:1.0 .
+docker run -d --name iris-api -p 8000:8000 -v iris-models:/app/models:ro iris-api:1.0
+```
+
+Проверка `HEALTHCHECK`:
+
+```bash
+docker ps --filter name=iris-api
+```
+
+```text
+f5ef804ecf23   iris-api:1.0   "uvicorn app.main:ap…"   Up About a minute (healthy)   0.0.0.0:8000->8000/tcp   iris-api
+```
+
+### Примеры запросов
+
+- `GET /health`:
+```bash
+curl -s http://127.0.0.1:8000/health
+```
+```json
+{"status":"ok","model_version":"1.0.0"}
+```
+
+- `POST /api/v1/predict` (с `X-Request-ID`):
+```bash
+curl -s -X POST http://127.0.0.1:8000/api/v1/predict \
+  -H "Content-Type: application/json" \
+  -H "X-Request-ID: demo-req-2" \
+  -d '{"sepal_length":5.1,"sepal_width":3.5,"petal_length":1.4,"petal_width":0.2}'
+```
+```json
+{"predicted_class":0,"class_name":"setosa","probabilities":[1.0,0.0,0.0],"model_version":"1.0.0","latency_ms":8.335}
+```
+
+Соответствующая запись в логах контейнера (`docker logs iris-api`):
+```json
+{"request_id": "demo-req-2", "method": "POST", "path": "/api/v1/predict", "status_code": 200, "latency_ms": 12.984}
+```
+
+- `POST /api/v1/predict-batch`:
+```bash
+curl -s -X POST http://127.0.0.1:8000/api/v1/predict-batch \
+  -H "Content-Type: application/json" \
+  -d '{"items":[{"sepal_length":5.1,"sepal_width":3.5,"petal_length":1.4,"petal_width":0.2},{"sepal_length":6.3,"sepal_width":3.3,"petal_length":6.0,"petal_width":2.5}]}'
+```
+```json
+{"predictions":[{"predicted_class":0,"class_name":"setosa","probabilities":[1.0,0.0,0.0]},{"predicted_class":2,"class_name":"virginica","probabilities":[0.0,0.0,1.0]}],"model_version":"1.0.0","latency_ms":10.304}
+```
+
+- Swagger UI: `http://127.0.0.1:8000/docs` (код `200`).
+
+### Метрики
+
+Эндпоинт `GET /metrics`:
+
+```bash
+curl -s http://127.0.0.1:8000/metrics
+```
+```json
+{"requests_total":113,"avg_latency_ms":87.578}
+```
+
+### Нагрузочный тест
+
+```bash
+poetry run python load_test.py --requests 100 --concurrency 10
+```
+
+```text
+Requests: 100
+Concurrency: 10
+Errors: 0 (0.00%)
+Latency avg: 9055.00 ms
+Latency p50: 7096.69 ms
+Latency p95: 15751.13 ms
+Latency max: 16269.61 ms
+```
+
+Вывод: при 100 запросах и параллелизме 10 ошибок нет (`0.00%`), но на стороне клиента растёт задержка ожидания в очереди, так как сервис работает в один воркер `uvicorn` и `RandomForest` блокирует поток на время инференса. Для ускорения под нагрузкой можно увеличить число воркеров (`--workers`) или использовать батч-эндпоинт `/api/v1/predict-batch`.

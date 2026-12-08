@@ -11,3 +11,4 @@ __pycache__
 tests
 models
 reports
+load_test.py
