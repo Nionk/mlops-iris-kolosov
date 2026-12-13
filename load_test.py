@@ -17,7 +17,7 @@ def send_request(url):
     try:
         r = httpx.post(url, json=PAYLOAD, timeout=10.0)
         ok = r.status_code == 200
-    except Exception:
+    except httpx.HTTPError:
         ok = False
     latency_ms = (time.perf_counter() - start) * 1000
     return ok, latency_ms

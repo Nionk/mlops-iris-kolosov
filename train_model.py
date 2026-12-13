@@ -1,6 +1,6 @@
 import json
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import joblib
@@ -86,7 +86,7 @@ def train(config=None):
         "random_state": config["random_state"],
         "classes": iris.target_names.tolist(),
         "feature_names": list(iris.feature_names),
-        "created_at_utc": datetime.now(timezone.utc).isoformat(),
+        "created_at_utc": datetime.now(UTC).isoformat(),
     }
 
     with open(metrics_path, "w", encoding="utf-8") as f:
