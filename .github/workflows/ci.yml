@@ -2,8 +2,10 @@ name: CI
 
 on:
   push:
-    branches: [feature/ci, main]
+    branches: [main]
     tags: ["v*.*.*"]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 jobs:
