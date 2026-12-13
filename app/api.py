@@ -1,5 +1,4 @@
 import logging
-import sys
 
 from fastapi import APIRouter, HTTPException, Request
 
