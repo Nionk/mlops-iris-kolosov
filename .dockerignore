@@ -1,7 +1,9 @@
 .git
+.github
 .gitignore
 .venv
 venv
+.cache
 __pycache__
 .pytest_cache
 .ipynb_checkpoints

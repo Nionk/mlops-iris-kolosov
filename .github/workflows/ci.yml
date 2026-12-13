@@ -2,17 +2,102 @@ name: CI
 
 on:
   push:
-    branches:
-      - feature/ci
+    branches: [feature/ci, main]
+    tags: ["v*.*.*"]
+  workflow_dispatch:
 
 jobs:
-  check_env:
+  lint:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: ./.github/actions/setup-poetry
         with:
-          python-version: "3.12.7"
-      - run: python -m pip install poetry==2.5.1
-      - run: python --version
-      - run: poetry --version
+          install-args: --only dev
+      - run: poetry run ruff check .
+      - run: poetry run ruff format --check .
+
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-poetry
+        with:
+          install-args: --with test
+      - run: |
+          mkdir -p reports
+          poetry run python -m pytest --cov=app --cov-fail-under=80 --junitxml=reports/junit.xml --cov-report=xml:reports/coverage.xml --cov-report=html:reports/htmlcov -v
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-reports
+          retention-days: 7
+          path: |
+            reports/junit.xml
+            reports/coverage.xml
+            reports/htmlcov/
+
+  docker:
+    needs: [lint, test]
+    runs-on: ubuntu-24.04
+    env:
+      ID: ${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          SHA="${GITHUB_SHA::7}"
+          docker --version
+          docker build -f Dockerfile.train -t "iris-trainer:$SHA" .
+          docker build -t "iris-api:$SHA" .
+          docker images --format "{{.Repository}}:{{.Tag}}" | grep "^iris-"
+      - run: |
+          SHA="${GITHUB_SHA::7}"
+          docker volume create "iris-models-$ID"
+          docker run --name "iris-train-$ID" -e MODEL_VERSION="$SHA" -v "iris-models-$ID:/app/models" "iris-trainer:$SHA"
+          docker run -d --name "iris-api-$ID" -p 8000:8000 -v "iris-models-$ID:/app/models:ro" "iris-api:$SHA"
+          for i in $(seq 1 20); do
+            BODY=$(curl -sf http://127.0.0.1:8000/health) && break
+            sleep 1
+          done
+          echo "$BODY"
+          echo "$BODY" | grep -q '"status":"ok"'
+          echo "$BODY" | grep -q "\"model_version\":\"$SHA\""
+      - if: failure()
+        run: |
+          docker logs "iris-train-$ID" || true
+          docker logs "iris-api-$ID" || true
+      - if: always()
+        run: |
+          docker rm -f "iris-api-$ID" "iris-train-$ID" 2>/dev/null || true
+          docker volume rm -f "iris-models-$ID" 2>/dev/null || true
+      - if: startsWith(github.ref, 'refs/tags/v')
+        run: docker save "iris-api:${GITHUB_SHA::7}" -o iris-api.tar
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: iris-api-image
+          retention-days: 1
+          path: iris-api.tar
+
+  publish:
+    needs: [docker]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: iris-api-image
+      - env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          SHA="${GITHUB_SHA::7}"
+          IMAGE="ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          docker load -i iris-api.tar
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag "iris-api:$SHA" "$IMAGE:$GITHUB_REF_NAME"
+          docker tag "iris-api:$SHA" "$IMAGE:$SHA"
+          docker push "$IMAGE:$GITHUB_REF_NAME"
+          docker push "$IMAGE:$SHA"
