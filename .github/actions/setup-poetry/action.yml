@@ -1,0 +1,22 @@
+name: Setup Python and Poetry
+
+inputs:
+  install-args:
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12.7"
+    - uses: actions/cache@v4
+      with:
+        path: .cache/pypoetry
+        key: poetry-3.12.7-${{ hashFiles('poetry.lock') }}
+    - shell: bash
+      run: |
+        python -m pip install --no-cache-dir poetry==2.5.1
+        poetry config cache-dir "$GITHUB_WORKSPACE/.cache/pypoetry"
+        poetry config virtualenvs.in-project true
+        poetry install ${{ inputs.install-args }} --no-interaction --no-ansi --no-root
