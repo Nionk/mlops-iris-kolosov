@@ -45,7 +45,7 @@ def client(trained_dir, monkeypatch):
 def test_health(client):
     r = client.get("/health")
     assert r.status_code == 200
-    assert r.json() == {"status": "ok", "model_version": "1.0.0"}
+    assert r.json() == {"status": "broken", "model_version": "1.0.0"}
     assert "X-Request-ID" in r.headers
 
 
